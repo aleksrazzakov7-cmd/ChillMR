@@ -3,6 +3,8 @@ package com.chillmr.app;
 import android.Manifest;
 import android.app.Activity;
 import android.content.pm.PackageManager;
+import android.content.Intent;
+import android.net.Uri;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
@@ -19,9 +21,26 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.Toast;
+import android.app.ProgressDialog;
+import android.webkit.PermissionRequest;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 
 public class MainActivity extends Activity implements SensorEventListener {
     private static final int CAMERA_REQUEST = 41;
+    private static final int GORILLA_PICK_REQUEST = 42;
     private static final String[] HEADSETS = {
             "VR Box 1.0", "VR Box 2.0", "VR Box 3.0", "VR Box 4.0",
             "Google Cardboard", "Универсальный профиль"
@@ -31,6 +50,9 @@ public class MainActivity extends Activity implements SensorEventListener {
     private Sensor rotationSensor, gyroSensor, accelSensor, magnetSensor;
     private ChillView ui;
     private final Handler handler = new Handler();
+    private ZipFile gorillaZip;
+    private WebView gorillaWeb;
+    private boolean pendingGorillaLaunch;
     private String page = "boot";
     private String headset = "VR Box 2.0";
     private boolean cameraGranted;
@@ -71,6 +93,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         circularLens = saved.getBoolean("circularLens", circularLens);
         ui = new ChillView();
         setContentView(ui);
+        restoreGorillaArchive();
         runBootCheck();
     }
 
@@ -100,6 +123,229 @@ public class MainActivity extends Activity implements SensorEventListener {
     @Override protected void onPause() {
         super.onPause();
         sensors.unregisterListener(this);
+        if (gorillaWeb != null) gorillaWeb.onPause();
+    }
+
+    @Override protected void onDestroy() {
+        if (gorillaWeb != null) {
+            gorillaWeb.loadUrl("about:blank");
+            gorillaWeb.destroy();
+            gorillaWeb = null;
+        }
+        if (gorillaZip != null) {
+            try { gorillaZip.close(); } catch (Exception ignored) { }
+            gorillaZip = null;
+        }
+        super.onDestroy();
+    }
+
+    @Override public void onBackPressed() {
+        if ("gorilla".equals(page)) {
+            returnFromGorilla();
+        } else if ("vr".equals(page)) {
+            exitVr();
+        } else if ("profiles".equals(page)) {
+            page = "settings";
+            ui.invalidate();
+        } else if ("settings".equals(page)) {
+            page = "home";
+            ui.invalidate();
+        } else {
+            super.onBackPressed();
+        }
+    }
+
+    private void restoreGorillaArchive() {
+        File archive = new File(getFilesDir(), "gorilla_world_import.apk");
+        if (!archive.isFile()) return;
+        try {
+            ZipFile candidate = new ZipFile(archive);
+            if (candidate.getEntry("assets/www/index.html") != null &&
+                    candidate.getEntry("assets/www/game.js") != null) {
+                gorillaZip = candidate;
+            } else {
+                candidate.close();
+                archive.delete();
+            }
+        } catch (Exception ignored) {
+            archive.delete();
+        }
+    }
+
+    private void openGorilla() {
+        if (gorillaZip == null) {
+            chooseGorillaApk();
+            return;
+        }
+        if (!cameraGranted) {
+            pendingGorillaLaunch = true;
+            requestCamera();
+            return;
+        }
+        showGorillaWeb();
+    }
+
+    private void chooseGorillaApk() {
+        Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        pick.addCategory(Intent.CATEGORY_OPENABLE);
+        pick.setType("*/*");
+        pick.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                "application/vnd.android.package-archive", "application/octet-stream"
+        });
+        try {
+            startActivityForResult(pick, GORILLA_PICK_REQUEST);
+        } catch (Exception e) {
+            toast("Не удалось открыть выбор APK-файла.");
+        }
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != GORILLA_PICK_REQUEST || resultCode != RESULT_OK ||
+                data == null || data.getData() == null) return;
+        Uri uri = data.getData();
+        ProgressDialog progress = new ProgressDialog(this);
+        progress.setMessage("Импортирую Gorilla World…");
+        progress.setCancelable(false);
+        progress.show();
+        new Thread(() -> {
+            File temp = new File(getCacheDir(), "gorilla_world_import.tmp");
+            File destination = new File(getFilesDir(), "gorilla_world_import.apk");
+            String error = null;
+            ZipFile imported = null;
+            try {
+                InputStream input = getContentResolver().openInputStream(uri);
+                if (input == null) throw new Exception("Файл не удалось открыть");
+                try (InputStream in = input; FileOutputStream out = new FileOutputStream(temp)) {
+                    byte[] buffer = new byte[65536];
+                    int count;
+                    while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
+                }
+                ZipFile check = new ZipFile(temp);
+                boolean valid = check.getEntry("assets/www/index.html") != null &&
+                        check.getEntry("assets/www/game.js") != null &&
+                        check.getEntry("assets/www/style.css") != null;
+                check.close();
+                if (!valid) throw new Exception("В APK не найдены файлы Gorilla World");
+                if (destination.exists() && !destination.delete())
+                    throw new Exception("Не удалось заменить старый импорт");
+                if (!temp.renameTo(destination)) throw new Exception("Не удалось сохранить APK");
+                imported = new ZipFile(destination);
+            } catch (Exception e) {
+                error = e.getMessage() == null ? "Ошибка чтения APK" : e.getMessage();
+                temp.delete();
+            }
+            final ZipFile ready = imported;
+            final String failure = error;
+            runOnUiThread(() -> {
+                progress.dismiss();
+                if (failure != null || ready == null) {
+                    toast("Импорт не удался: " + (failure == null ? "неизвестная ошибка" : failure));
+                    return;
+                }
+                if (gorillaZip != null) {
+                    try { gorillaZip.close(); } catch (Exception ignored) { }
+                }
+                gorillaZip = ready;
+                toast("Gorilla World импортирована. Открываю игру.");
+                if (!cameraGranted) {
+                    pendingGorillaLaunch = true;
+                    requestCamera();
+                } else {
+                    showGorillaWeb();
+                }
+            });
+        }).start();
+    }
+
+    private void showGorillaWeb() {
+        if (gorillaZip == null) {
+            toast("Сначала выбери APK Gorilla World.");
+            chooseGorillaApk();
+            return;
+        }
+        if (gorillaWeb == null) {
+            gorillaWeb = new WebView(this);
+            WebSettings settings = gorillaWeb.getSettings();
+            settings.setJavaScriptEnabled(true);
+            settings.setDomStorageEnabled(true);
+            settings.setDatabaseEnabled(true);
+            settings.setMediaPlaybackRequiresUserGesture(false);
+            settings.setSupportZoom(false);
+            settings.setAllowFileAccess(false);
+            settings.setAllowContentAccess(false);
+            settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+            gorillaWeb.setBackgroundColor(Color.BLACK);
+            gorillaWeb.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+            gorillaWeb.setWebChromeClient(new WebChromeClient() {
+                @Override public void onPermissionRequest(PermissionRequest request) {
+                    runOnUiThread(() -> {
+                        boolean video = false;
+                        for (String resource : request.getResources()) {
+                            if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resource)) video = true;
+                        }
+                        if (video && cameraGranted) {
+                            request.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+                        } else {
+                            request.deny();
+                            if (video && !cameraGranted) requestCamera();
+                        }
+                    });
+                }
+            });
+            gorillaWeb.setWebViewClient(new WebViewClient() {
+                @Override public WebResourceResponse shouldInterceptRequest(
+                        WebView view, WebResourceRequest request) {
+                    Uri uri = request.getUrl();
+                    if ("gorilla.local".equals(uri.getHost())) return readGorillaAsset(uri.getPath());
+                    return super.shouldInterceptRequest(view, request);
+                }
+            });
+        }
+        page = "gorilla";
+        setContentView(gorillaWeb);
+        gorillaWeb.onResume();
+        gorillaWeb.loadUrl("https://gorilla.local/index.html");
+    }
+
+    private WebResourceResponse readGorillaAsset(String requestedPath) {
+        try {
+            String path = requestedPath == null ? "index.html" : requestedPath;
+            while (path.startsWith("/")) path = path.substring(1);
+            if (path.length() == 0) path = "index.html";
+            if (path.contains("..")) return missingAsset();
+            ZipEntry entry = gorillaZip.getEntry("assets/www/" + path);
+            if (entry == null || entry.isDirectory()) return missingAsset();
+            String lower = path.toLowerCase(java.util.Locale.US);
+            String mime = "application/octet-stream";
+            if (lower.endsWith(".html")) mime = "text/html";
+            else if (lower.endsWith(".js")) mime = "application/javascript";
+            else if (lower.endsWith(".css")) mime = "text/css";
+            else if (lower.endsWith(".json")) mime = "application/json";
+            else if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) mime = "image/jpeg";
+            else if (lower.endsWith(".png")) mime = "image/png";
+            else if (lower.endsWith(".ttf")) mime = "font/ttf";
+            else if (lower.endsWith(".wasm")) mime = "application/wasm";
+            Map<String, String> headers = new HashMap<>();
+            headers.put("Cache-Control", "no-store");
+            return new WebResourceResponse(mime, "UTF-8", 200, "OK", headers,
+                    gorillaZip.getInputStream(entry));
+        } catch (Exception e) {
+            return missingAsset();
+        }
+    }
+
+    private WebResourceResponse missingAsset() {
+        Map<String, String> headers = new HashMap<>();
+        return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", headers,
+                new ByteArrayInputStream("Asset not found".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+    }
+
+    private void returnFromGorilla() {
+        if (gorillaWeb != null) gorillaWeb.loadUrl("about:blank");
+        page = "home";
+        setContentView(ui);
+        ui.invalidate();
     }
 
     private void registerHeadSensors() {
@@ -146,6 +392,10 @@ public class MainActivity extends Activity implements SensorEventListener {
         if (requestCode == CAMERA_REQUEST) {
             cameraGranted = results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED;
             toast(cameraGranted ? "Камера разрешена." : "Доступ к камере не разрешён.");
+            if (pendingGorillaLaunch) {
+                pendingGorillaLaunch = false;
+                if (cameraGranted) showGorillaWeb();
+            }
             ui.invalidate();
         }
     }
@@ -414,7 +664,7 @@ public class MainActivity extends Activity implements SensorEventListener {
                 else if (hit(settings, x, y)) { page = "settings"; invalidate(); }
                 else if (hit(browser, x, y)) toast("Браузер подключим следующим этапом.");
                 else if (hit(youtube, x, y)) toast("YouTube подключим следующим этапом.");
-                else if (hit(gorilla, x, y)) toast("Gorilla World готовим к встраиванию.");
+                else if (hit(gorilla, x, y)) openGorilla();
                 else if (hit(craft, x, y)) toast("ChillCraft будет отдельным игровым разделом.");
                 else if (hit(store, x, y)) toast("Магазин игр появится в следующем этапе.");
                 return true;
