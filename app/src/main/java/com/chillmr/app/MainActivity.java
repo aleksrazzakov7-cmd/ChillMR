@@ -470,7 +470,7 @@ public class MainActivity extends Activity implements SensorEventListener {
             label(c, "ПОДГОТОВКА VR", 450, 188, 13, 0xFF6D7782, Paint.Align.CENTER, true);
             rounded(c, 0xFFE0E4E9, 330, 225, 570, 232, 4);
             rounded(c, 0xFF161D25, 330, 225, 330 + 240 * bootStep / 5f, 232, 4);
-            String[] checks = {"Проверка датчиков", "Проверка гироскопа", "Проверка камеры",
+            String[] checks = {"Проверка датчиков", "Проверка датчика ориентации", "Проверка камеры",
                     "Загрузка профиля очков", "Подготовка VR-экрана"};
             label(c, checks[Math.min(bootStep, 4)], 450, 265, 15, 0xFF202832, Paint.Align.CENTER, true);
             label(c, "Проверка доступности, не запуск камеры", 450, 292, 11, 0xFF7C8792, Paint.Align.CENTER, false);
@@ -530,7 +530,7 @@ public class MainActivity extends Activity implements SensorEventListener {
             settingCard(c, cameraSetting, "КАМЕРА ДЛЯ ОТСЛЕЖИВАНИЯ РУК",
                     cameraGranted ? "Разрешение получено" : "Нажми, чтобы проверить разрешение");
 
-            label(c, "ЧУВСТВИТЕЛЬНОСТЬ ГИРОСКОПА", 54, 251, 11, 0xFFDCE3EA, Paint.Align.LEFT, true);
+            label(c, "ЧУВСТВИТЕЛЬНОСТЬ ПОВОРОТА ГОЛОВЫ", 54, 251, 11, 0xFFDCE3EA, Paint.Align.LEFT, true);
             sensTrack.set(54, 264, 845, 274);
             slider(c, sensTrack, sensitivity, .3f, 2.5f);
             label(c, String.format(java.util.Locale.US, "%.1fx", sensitivity), 845, 255, 11, 0xFFFFFFFF, Paint.Align.RIGHT, true);
