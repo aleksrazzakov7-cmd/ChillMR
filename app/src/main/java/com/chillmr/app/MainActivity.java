@@ -47,7 +47,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     };
 
     private SensorManager sensors;
-    private Sensor rotationSensor, gyroSensor, accelSensor, magnetSensor;
+    private Sensor rotationSensor;
     private ChillView ui;
     private final Handler handler = new Handler();
     private ZipFile gorillaZip;
@@ -58,13 +58,10 @@ public class MainActivity extends Activity implements SensorEventListener {
     private boolean cameraGranted;
     private boolean cameraAvailable;
     private boolean sensorAvailable;
-    private boolean physicalGyro;
     private boolean circularLens = true;
     private float sensitivity = 1f;
     private float smoothing = .18f;
     private float targetYaw, targetPitch, yaw, pitch;
-    private long lastGyroTime;
-    private float gyroYaw, gyroPitch;
     private int bootStep;
 
     @Override public void onCreate(Bundle state) {
@@ -76,13 +73,8 @@ public class MainActivity extends Activity implements SensorEventListener {
                 View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE |
                 View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
         sensors = (SensorManager) getSystemService(SENSOR_SERVICE);
-        rotationSensor = sensors.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR);
-        if (rotationSensor == null) rotationSensor = sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
-        gyroSensor = sensors.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
-        accelSensor = sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
-        magnetSensor = sensors.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD);
-        physicalGyro = gyroSensor != null;
-        sensorAvailable = rotationSensor != null || physicalGyro;
+        rotationSensor = sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
+        sensorAvailable = rotationSensor != null;
         cameraAvailable = getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY);
         cameraGranted = Build.VERSION.SDK_INT < 23 ||
                 checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED;
@@ -354,15 +346,12 @@ public class MainActivity extends Activity implements SensorEventListener {
         sensors.unregisterListener(this);
         if (rotationSensor != null) {
             sensors.registerListener(this, rotationSensor, SensorManager.SENSOR_DELAY_GAME);
-        } else if (gyroSensor != null) {
-            sensors.registerListener(this, gyroSensor, SensorManager.SENSOR_DELAY_GAME);
         }
     }
 
     private void enterVr() {
         page = "vr";
         targetYaw = targetPitch = yaw = pitch = 0;
-        lastGyroTime = 0;
         registerHeadSensors();
         ui.invalidate();
         if (!sensorAvailable) toast("Датчик ориентации не найден. VR откроется без поворота головы.");
@@ -403,28 +392,16 @@ public class MainActivity extends Activity implements SensorEventListener {
     }
 
     @Override public void onSensorChanged(SensorEvent event) {
-        if (event.sensor.getType() == Sensor.TYPE_ROTATION_VECTOR ||
-                event.sensor.getType() == Sensor.TYPE_GAME_ROTATION_VECTOR) {
-            float[] matrix = new float[9];
-            float[] remapped = new float[9];
-            float[] orientation = new float[3];
-            SensorManager.getRotationMatrixFromVector(matrix, event.values);
-            SensorManager.remapCoordinateSystem(matrix, SensorManager.AXIS_Y,
-                    SensorManager.AXIS_MINUS_X, remapped);
-            SensorManager.getOrientation(remapped, orientation);
-            targetYaw = orientation[0] * sensitivity;
-            targetPitch = orientation[1] * sensitivity;
-        } else if (event.sensor.getType() == Sensor.TYPE_GYROSCOPE) {
-            long now = event.timestamp;
-            if (lastGyroTime != 0) {
-                float dt = Math.min((now - lastGyroTime) / 1000000000f, .05f);
-                gyroYaw += event.values[1] * dt;
-                gyroPitch += event.values[0] * dt;
-                targetYaw = gyroYaw * sensitivity;
-                targetPitch = gyroPitch * sensitivity;
-            }
-            lastGyroTime = now;
-        }
+        if (event.sensor.getType() != Sensor.TYPE_ROTATION_VECTOR) return;
+        float[] matrix = new float[9];
+        float[] remapped = new float[9];
+        float[] orientation = new float[3];
+        SensorManager.getRotationMatrixFromVector(matrix, event.values);
+        SensorManager.remapCoordinateSystem(matrix, SensorManager.AXIS_Y,
+                SensorManager.AXIS_MINUS_X, remapped);
+        SensorManager.getOrientation(remapped, orientation);
+        targetYaw = orientation[0] * sensitivity;
+        targetPitch = orientation[1] * sensitivity;
         float follow = Math.max(.04f, Math.min(.85f, 1f - smoothing));
         yaw += (targetYaw - yaw) * follow;
         pitch += (targetPitch - pitch) * follow;
@@ -521,18 +498,13 @@ public class MainActivity extends Activity implements SensorEventListener {
             outline(c, 0xFFB7C0C9, settings.left, settings.top, settings.right, settings.bottom, 30, 1.2f);
             label(c, "НАСТРОЙКИ И КАЛИБРОВКА", settings.centerX(), 303, 15, 0xFF1B2530, Paint.Align.CENTER, true);
 
-            label(c, "ПРИЛОЖЕНИЯ", 535, 135, 13, 0xFF303A44, Paint.Align.LEFT, true);
-            browser.set(535, 151, 690, 213); youtube.set(703, 151, 858, 213);
-            gorilla.set(535, 224, 690, 286); craft.set(703, 224, 858, 286);
-            appCard(c, browser, "BROWSER", "WEB", 0xFFEDF1F5);
-            appCard(c, youtube, "YOUTUBE", "VIDEO", 0xFFEDF1F5);
-            appCard(c, gorilla, "GORILLA", "WORLD", 0xFFEDF1F5);
-            appCard(c, craft, "CHILLCRAFT", "GAME", 0xFFEDF1F5);
-            store.set(535, 300, 858, 348);
-            rounded(c, 0xFF202832, store.left, store.top, store.right, store.bottom, 16);
-            label(c, "МАГАЗИН ИГР", store.centerX(), 330, 13, Color.WHITE, Paint.Align.CENTER, true);
-            label(c, cameraGranted ? "КАМЕРА: РАЗРЕШЕНА" :
-                    (cameraAvailable ? "КАМЕРА: ДОСТУП НЕ ЗАПРАШИВАЛИ" : "КАМЕРА НЕ НАЙДЕНА"),
+            label(c, "ГОТОВ К ПОГРУЖЕНИЮ", 535, 145, 13, 0xFF303A44, Paint.Align.LEFT, true);
+            label(c, "Надень VR Box и нажми", 535, 172, 12, 0xFF68737E, Paint.Align.LEFT, false);
+            label(c, "«ВОЙТИ В VR».", 535, 192, 12, 0xFF68737E, Paint.Align.LEFT, false);
+            rounded(c, 0xFF202832, 535, 224, 858, 285, 18);
+            label(c, "VR-ПРОСТРАНСТВО", 696, 261, 13, Color.WHITE, Paint.Align.CENTER, true);
+            label(c, cameraGranted ? "КАМЕРА РАЗРЕШЕНА" :
+                    (cameraAvailable ? "КАМЕРА ПОКА НЕ РАЗРЕШЕНА" : "КАМЕРА НЕ НАЙДЕНА"),
                     55, 365, 10, cameraGranted ? 0xFF287B55 : 0xFF6C7782, Paint.Align.LEFT, false);
         }
 
@@ -568,10 +540,8 @@ public class MainActivity extends Activity implements SensorEventListener {
             slider(c, smoothTrack, smoothing, .05f, .85f);
             label(c, String.format(java.util.Locale.US, "%.2f", smoothing), 845, 311, 11, 0xFFFFFFFF, Paint.Align.RIGHT, true);
 
-            label(c, (physicalGyro ? "Физический гироскоп найден" :
-                    "Физический гироскоп не найден") + "  ·  " +
-                    (rotationSensor != null ? "датчик ориентации найден" : "датчик ориентации не найден"),
-                    54, 365, 10, physicalGyro ? 0xFF72D7A5 : 0xFFFFB36B, Paint.Align.LEFT, false);
+            label(c, sensorAvailable ? "Датчик ориентации найден" : "Датчик ориентации не найден",
+                    54, 365, 10, sensorAvailable ? 0xFF72D7A5 : 0xFFFFB36B, Paint.Align.LEFT, false);
             label(c, "Автонастройка датчиков запускается при входе в VR", 54, 380, 9, 0xFF8793A0, Paint.Align.LEFT, false);
             label(c, "Точная коррекция линз и IPD будет добавлена после калибровки.", 54, 393, 8, 0xFF8793A0, Paint.Align.LEFT, false);
         }
@@ -645,10 +615,27 @@ public class MainActivity extends Activity implements SensorEventListener {
                 label(c, "ChillMR", cx + dx * .2f, cy + 2 + dy * .2f, 20, Color.WHITE, Paint.Align.CENTER, true);
                 c.restore();
             }
-            label(c, "VR BOX  ·  НАЖМИ, ЧТОБЫ ВЫЙТИ", 450, 24, 10, 0xFFDCE5ED, Paint.Align.CENTER, true);
-            label(c, sensorAvailable ? "ДАТЧИКИ АКТИВНЫ" : "ДАТЧИКИ НЕ НАЙДЕНЫ",
-                    450, 405, 9, sensorAvailable ? 0xFF8CE2B5 : 0xFFFFA06F, Paint.Align.CENTER, true);
-            postInvalidateDelayed(16);
+            label(c, "VR BOX  ·  КОСНИСЬ ЭКРАНА, ЧТОБЫ ВЫЙТИ", 450, 20, 9, 0xFFDCE5ED, Paint.Align.CENTER, true);
+            label(c, sensorAvailable ? "ОТСЛЕЖИВАНИЕ ПОВОРОТА АКТИВНО" : "ДАТЧИК ОРИЕНТАЦИИ НЕ НАЙДЕН",
+                    450, 386, 8, sensorAvailable ? 0xFF8CE2B5 : 0xFFFFA06F, Paint.Align.CENTER, true);
+            drawVrDock(c);
+        }
+
+        private final RectF[] vrDock = new RectF[5];
+
+        private void drawVrDock(Canvas c) {
+            String[] names = {"БРАУЗЕР", "YOUTUBE", "GORILLA", "МАГАЗИН", "ВЫХОД"};
+            float left = 205, top = 333, width = 98, gap = 12, height = 40;
+            rounded(c, 0xAA111820, 187, 323, 713, 381, 24);
+            outline(c, 0x668D9BA8, 187, 323, 713, 381, 24, 1);
+            for (int i = 0; i < names.length; i++) {
+                float x = left + i * (width + gap);
+                vrDock[i] = new RectF(x, top, x + width, top + height);
+                rounded(c, i == 4 ? 0xFF34404C : 0xDFFFFFFF,
+                        x, top, x + width, top + height, 18);
+                label(c, names[i], x + width / 2f, top + 25, 9,
+                        i == 4 ? Color.WHITE : 0xFF18212B, Paint.Align.CENTER, true);
+            }
         }
 
         private boolean hit(RectF r, float x, float y) { return r.contains(x, y); }
@@ -702,7 +689,20 @@ public class MainActivity extends Activity implements SensorEventListener {
                 }
                 return true;
             }
-            if ("vr".equals(page)) { exitVr(); return true; }
+            if ("vr".equals(page)) {
+                for (int i = 0; i < vrDock.length; i++) {
+                    if (vrDock[i] != null && hit(vrDock[i], x, y)) {
+                        if (i == 0) toast("Браузер подключим следующим этапом.");
+                        else if (i == 1) toast("YouTube подключим следующим этапом.");
+                        else if (i == 2) openGorilla();
+                        else if (i == 3) toast("Магазин косметики и окружений появится здесь.");
+                        else exitVr();
+                        return true;
+                    }
+                }
+                exitVr();
+                return true;
+            }
             return true;
         }
     }
