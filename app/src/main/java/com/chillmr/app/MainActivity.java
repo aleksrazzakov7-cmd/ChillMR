@@ -64,6 +64,11 @@ public class MainActivity extends Activity implements SensorEventListener {
         cameraAvailable = getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY);
         cameraGranted = Build.VERSION.SDK_INT < 23 ||
                 checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED;
+        android.content.SharedPreferences saved = getSharedPreferences("chillmr_settings", MODE_PRIVATE);
+        headset = saved.getString("headset", headset);
+        sensitivity = saved.getFloat("sensitivity", sensitivity);
+        smoothing = saved.getFloat("smoothing", smoothing);
+        circularLens = saved.getBoolean("circularLens", circularLens);
         ui = new ChillView();
         setContentView(ui);
         runBootCheck();
@@ -315,7 +320,8 @@ public class MainActivity extends Activity implements SensorEventListener {
                     "Физический гироскоп не найден") + "  ·  " +
                     (rotationSensor != null ? "датчик ориентации найден" : "датчик ориентации не найден"),
                     54, 365, 10, physicalGyro ? 0xFF72D7A5 : 0xFFFFB36B, Paint.Align.LEFT, false);
-            label(c, "Автонастройка датчиков запускается при входе в VR", 54, 384, 9, 0xFF8793A0, Paint.Align.LEFT, false);
+            label(c, "Автонастройка датчиков запускается при входе в VR", 54, 380, 9, 0xFF8793A0, Paint.Align.LEFT, false);
+            label(c, "Точная коррекция линз и IPD будет добавлена после калибровки.", 54, 393, 8, 0xFF8793A0, Paint.Align.LEFT, false);
         }
 
         private void settingCard(Canvas c, RectF r, String title, String value) {
@@ -419,9 +425,11 @@ public class MainActivity extends Activity implements SensorEventListener {
                 else if (hit(cameraSetting, x, y)) requestCamera();
                 else if (y >= sensTrack.top - 18 && y <= sensTrack.bottom + 18) {
                     sensitivity = .3f + Math.max(0, Math.min(1, (x - sensTrack.left) / sensTrack.width())) * 2.2f;
+                    getSharedPreferences("chillmr_settings", MODE_PRIVATE).edit().putFloat("sensitivity", sensitivity).apply();
                     invalidate();
                 } else if (y >= smoothTrack.top - 18 && y <= smoothTrack.bottom + 18) {
                     smoothing = .05f + Math.max(0, Math.min(1, (x - smoothTrack.left) / smoothTrack.width())) * .8f;
+                    getSharedPreferences("chillmr_settings", MODE_PRIVATE).edit().putFloat("smoothing", smoothing).apply();
                     invalidate();
                 }
                 return true;
@@ -432,6 +440,8 @@ public class MainActivity extends Activity implements SensorEventListener {
                     if (hit(profileCards[i], x, y)) {
                         headset = HEADSETS[i];
                         circularLens = !headset.contains("Универсальный");
+                        getSharedPreferences("chillmr_settings", MODE_PRIVATE).edit()
+                                .putString("headset", headset).putBoolean("circularLens", circularLens).apply();
                         page = "settings";
                         invalidate();
                         toast("Выбран профиль: " + headset);
