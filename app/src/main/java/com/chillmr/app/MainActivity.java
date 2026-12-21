@@ -118,6 +118,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     @Override protected void onResume() {
         super.onResume();
         if ("vr".equals(page)) registerHeadSensors();
+        if ("gorilla".equals(page) && gorillaWeb != null) gorillaWeb.onResume();
     }
 
     @Override protected void onPause() {
@@ -192,6 +193,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         pick.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
                 "application/vnd.android.package-archive", "application/octet-stream"
         });
+        pick.putExtra(Intent.EXTRA_TITLE, "Выбери Gorilla World_1_17.apk");
         try {
             startActivityForResult(pick, GORILLA_PICK_REQUEST);
         } catch (Exception e) {
