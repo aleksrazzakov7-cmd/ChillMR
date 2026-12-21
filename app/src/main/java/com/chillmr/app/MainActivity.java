@@ -9,6 +9,7 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
+import android.graphics.Typeface;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
@@ -154,7 +155,7 @@ public class MainActivity extends Activity implements SensorEventListener {
 
         private void text(Canvas c, String value, float x, float y, float size, int color, Paint.Align align) {
             p.setColor(color); p.setTextSize(size); p.setTextAlign(align);
-            p.setTypeface(Paint.createDefaultTypeface()); c.drawText(value, x, y, p);
+            p.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL)); c.drawText(value, x, y, p);
         }
 
         @Override protected void onDraw(Canvas c) {
